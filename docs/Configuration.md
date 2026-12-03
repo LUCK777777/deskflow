@@ -139,7 +139,7 @@ With a Windows server and a Mac client, this lets the Mac keyboard type on Windo
 - On the Windows server, set `returnTypingClient` in `[server]` to the Mac's configured computer name.
 - On the Mac client, set `returnTyping=true` in `[client]`.
 
-Restart both cores after changing these settings. While the shared pointer is on Windows, the prototype forwards ASCII characters, Backspace, Enter, and the [Mac-to-Windows shortcut preset](Mac-to-Windows-Shortcuts.zh-CN.md) supported by the Windows core. Command+V opens Windows clipboard history and Control+V pastes from the Windows clipboard. The Mac resumes local typing when the pointer returns to the Mac or the connection ends.
+Restart both cores after changing these settings. While the shared pointer is on Windows, the prototype forwards ASCII characters, Backspace, Enter, and the [Mac-to-Windows shortcut preset](Mac-to-Windows-Shortcuts.zh-CN.md) supported by the Windows core. Command+V and Control+V paste from the Windows clipboard in current builds. The Mac resumes local typing when the pointer returns to the Mac or the connection ends.
 
 ### Server
 

@@ -15,4 +15,5 @@ private Q_SLOTS:
   void returnTypingAcceptsOnlyTextKeys();
   void returnTypingClipboardHistoryRequiresAnOffer();
   void returnTypingShortcutsMatchExactChords();
+  void returnTypingLettersHonorWindowsCapsLock();
 };

@@ -1105,15 +1105,21 @@ uint32_t Server::returnTypingOptions(BaseClientProxy *client) const
   const auto *stream = dynamic_cast<const StreamFilter *>(client->getStream());
   const auto *socket = stream ? dynamic_cast<const SecureSocket *>(stream->getStream()) : nullptr;
   return socket && socket->isPeerAuthenticated()
-             ? kReturnTypingText | kReturnTypingClipboardHistory | kReturnTypingShortcuts
+             ? kReturnTypingText | kReturnTypingClipboardHistory | kReturnTypingShortcuts | kReturnTypingInputKeys
              : 0;
 }
 
 void Server::returnTyping(BaseClientProxy *client, KeyID key)
 {
   const auto options = returnTypingOptions(client);
+  if (options == 0) {
+    return;
+  }
   if (const auto *shortcut = returnTypingShortcut(key, options)) {
     m_primaryClient->returnTypingTap(shortcut->windowsKey, shortcut->windowsModifiers);
+  } else if (const auto letter = returnTypingDecodeLetter(key, false, options); letter != kKeyNone) {
+    const bool capsLock = (m_primaryClient->getToggleMask() & KeyModifierCapsLock) != 0;
+    m_primaryClient->returnTypingTap(capsLock ? returnTypingDecodeLetter(key, true, options) : letter);
   } else if ((options & kReturnTypingText) != 0 && isReturnTypingKey(key)) {
     m_primaryClient->returnTypingTap(key);
   }

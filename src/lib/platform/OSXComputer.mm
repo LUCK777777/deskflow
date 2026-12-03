@@ -783,7 +783,7 @@ void OSXComputer::disable()
   if (!m_isPrimary) {
     m_events->removeHandler(EventTypes::OsxComputerWakeCursor, getEventTarget());
   }
-  m_returnTypingOptions = 0;
+  resetOptions();
   m_returnTypingDown.reset();
   m_returnTypingNoRepeat.reset();
 
@@ -817,7 +817,7 @@ void OSXComputer::disable()
 
 void OSXComputer::enter()
 {
-  m_returnTypingOptions = 0;
+  resetOptions();
   m_isOnComputer = true;
   showCursor();
 
@@ -908,6 +908,7 @@ void OSXComputer::screensaver(bool activate)
 void OSXComputer::resetOptions()
 {
   m_returnTypingOptions = 0;
+  m_returnTypingFnTap = false;
 }
 
 void OSXComputer::setOptions(const OptionsList &options)
@@ -917,7 +918,11 @@ void OSXComputer::setOptions(const OptionsList &options)
       const bool enabled = !m_isPrimary && !m_isOnComputer && options[i + 1] != 0 &&
                            Settings::value(Settings::Client::ReturnTyping).toBool() &&
                            Settings::value(Settings::Security::TlsEnabled).toBool();
-      m_returnTypingOptions = enabled ? options[i + 1] : 0;
+      if (enabled) {
+        m_returnTypingOptions = options[i + 1];
+      } else {
+        resetOptions();
+      }
     }
   }
 }
@@ -1705,6 +1710,8 @@ static KeyID returnTypingMacKey(std::size_t physicalKey)
     return '-';
   case kVK_ANSI_0:
     return '0';
+  case kVK_ANSI_1:
+    return '1';
   case kVK_Tab:
     return kKeyTab;
   case kVK_Escape:
@@ -1733,7 +1740,7 @@ static KeyID returnTypingMacKey(std::size_t physicalKey)
 CGEventRef
 OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEventRef event, void *refcon)
 {
-  const bool isKey = type == kCGEventKeyDown || type == kCGEventKeyUp;
+  const bool isKey = type == kCGEventKeyDown || type == kCGEventKeyUp || type == kCGEventFlagsChanged;
   if ((!isKey && type != kCGEventMouseMoved) ||
       CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID) != 0) {
     return event;
@@ -1758,12 +1765,57 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
   }
 
   const bool wasForwarded = computer->m_returnTypingDown.test(physicalKey);
+  constexpr auto commandFlags = kCGEventFlagMaskCommand | kCGEventFlagMaskControl | kCGEventFlagMaskAlternate;
+  constexpr auto chordFlags = commandFlags | kCGEventFlagMaskShift;
+  const auto modifiers = CGEventGetFlags(event);
+  const auto options = computer->m_returnTypingOptions.load();
+  const auto sendKey = [computer](KeyID key) {
+    computer->m_events->addEvent(
+        Event(EventTypes::KeyStateKeyDown, computer->getEventTarget(), IKeyState::KeyInfo::alloc(key, 0, 0, 1))
+    );
+  };
+
+  if (physicalKey == kVK_Function) {
+    const bool pressed = type == kCGEventKeyDown ||
+                         (type == kCGEventFlagsChanged && (modifiers & kCGEventFlagMaskSecondaryFn) != 0);
+    if (pressed) {
+      if (wasForwarded) {
+        return nullptr;
+      }
+      if ((options & kReturnTypingInputKeys) == 0 || (modifiers & chordFlags) != 0) {
+        return event;
+      }
+      computer->m_returnTypingDown.set(physicalKey);
+      computer->m_returnTypingFnTap = true;
+      return nullptr;
+    }
+    computer->m_returnTypingDown.reset(physicalKey);
+    if (const bool tapped = computer->m_returnTypingFnTap.exchange(false); wasForwarded && tapped) {
+      if (const auto key = returnTypingShortcutCode(kReturnTypingFnKey, 0, options); key != kKeyNone) {
+        sendKey(key);
+      }
+    }
+    return wasForwarded ? nullptr : event;
+  }
+
+  if (type == kCGEventFlagsChanged) {
+    computer->m_returnTypingFnTap = false;
+    if (physicalKey == kVK_CapsLock && (modifiers & chordFlags) == 0) {
+      if (const auto key = returnTypingShortcutCode(kKeyCapsLock, 0, options); key != kKeyNone) {
+        sendKey(key);
+        return nullptr;
+      }
+    }
+    return event;
+  }
+
   if (type == kCGEventKeyUp) {
     computer->m_returnTypingDown.reset(physicalKey);
     computer->m_returnTypingNoRepeat.reset(physicalKey);
     return wasForwarded ? nullptr : event;
   }
 
+  computer->m_returnTypingFnTap = false;
   const bool repeat = CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0;
   if (repeat && !wasForwarded) {
     return event;
@@ -1772,10 +1824,6 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
     return nullptr;
   }
 
-  constexpr auto commandFlags = kCGEventFlagMaskCommand | kCGEventFlagMaskControl | kCGEventFlagMaskAlternate;
-  constexpr auto chordFlags = commandFlags | kCGEventFlagMaskShift;
-  const auto modifiers = CGEventGetFlags(event);
-  const auto options = computer->m_returnTypingOptions.load();
   if (options == 0) {
     return wasForwarded ? nullptr : event;
   }
@@ -1799,7 +1847,7 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
     UniCharCount length = 0;
     CGEventKeyboardGetUnicodeString(event, 2, &length, characters);
     if (length == 1) {
-      key = characters[0];
+      key = returnTypingEncodeLetter(characters[0], (modifiers & kCGEventFlagMaskShift) != 0, options);
     }
   }
 
@@ -1808,9 +1856,7 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
   }
 
   computer->m_returnTypingDown.set(physicalKey);
-  computer->m_events->addEvent(
-      Event(EventTypes::KeyStateKeyDown, computer->getEventTarget(), IKeyState::KeyInfo::alloc(key, 0, 0, 1))
-  );
+  sendKey(key);
   return nullptr;
 }
 
