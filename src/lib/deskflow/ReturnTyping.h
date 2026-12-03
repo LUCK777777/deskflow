@@ -15,11 +15,13 @@ inline constexpr uint32_t kReturnTypingClipboardHistory = 1u << 1;
 inline constexpr uint32_t kReturnTypingShortcuts = 1u << 2;
 inline constexpr uint32_t kReturnTypingInputKeys = 1u << 3;
 inline constexpr uint32_t kReturnTypingAltShortcuts = 1u << 4;
+inline constexpr uint32_t kReturnTypingMappedModifiers = 1u << 5;
 
 inline constexpr KeyID kReturnTypingClipboardHistoryCode = 1;
 inline constexpr KeyID kReturnTypingShortcutCodeBase = 0xf100;
 inline constexpr KeyID kReturnTypingLetterCodeBase = 0xf200;
 inline constexpr KeyID kReturnTypingAltCodeBase = 0xf400;
+inline constexpr KeyID kReturnTypingMappedCodeBase = 0xf600;
 inline constexpr KeyID kReturnTypingFnKey = 0xe0fe;
 
 struct ReturnTypingShortcut
@@ -87,6 +89,9 @@ inline constexpr auto kReturnTypingShortcutMap = std::to_array<ReturnTypingShort
     {kReturnTypingFnKey, 0, ' ', KeyModifierSuper, kReturnTypingInputKeys},
     {kKeyCapsLock, 0, kKeyCapsLock, 0, kReturnTypingInputKeys},
     {kKeyAlt_L, 0, kKeyAlt_L, KeyModifierAlt, kReturnTypingAltShortcuts},
+    {kKeySuper_L, 0, kKeyControl_L, KeyModifierControl, kReturnTypingMappedModifiers},
+    {kKeyControl_L, 0, kKeySuper_L, KeyModifierSuper, kReturnTypingMappedModifiers},
+    {kKeyDelete, 0, kKeyDelete, 0, kReturnTypingMappedModifiers},
 });
 
 constexpr const ReturnTypingShortcut *returnTypingShortcut(KeyID code, uint32_t options)
@@ -102,14 +107,35 @@ constexpr const ReturnTypingShortcut *returnTypingShortcut(KeyID code, uint32_t 
   return nullptr;
 }
 
-inline constexpr auto kReturnTypingAltSpecialKeys = std::to_array<KeyID>({
+inline constexpr auto kReturnTypingChordSpecialKeys = std::to_array<KeyID>({
     kKeyTab, kKeyReturn, kKeyBackSpace, kKeyDelete, kKeyEscape, kKeyLeft, kKeyRight, kKeyUp, kKeyDown,
     kKeyHome, kKeyEnd, kKeyPageUp, kKeyPageDown, kKeyF1, kKeyF2, kKeyF3, kKeyF4, kKeyF5, kKeyF6,
-    kKeyF7, kKeyF8, kKeyF9, kKeyF10, kKeyF11, kKeyF12,
+    kKeyF7, kKeyF8, kKeyF9, kKeyF10, kKeyF11, kKeyF12, kKeyLeftTab,
 });
-inline constexpr KeyID kReturnTypingAltKeyStride = 128;
+inline constexpr KeyID kReturnTypingChordStride = 128;
 inline constexpr KeyModifierMask kReturnTypingAltExtraModifiers = KeyModifierShift | KeyModifierControl;
-static_assert(kReturnTypingAltSpecialKeys.size() <= ' ');
+static_assert(kReturnTypingChordSpecialKeys.size() <= ' ');
+
+constexpr KeyID returnTypingChordSlot(KeyID key)
+{
+  if (key >= ' ' && key <= '~') {
+    return key;
+  }
+  for (KeyID i = 0; i < kReturnTypingChordSpecialKeys.size(); ++i) {
+    if (kReturnTypingChordSpecialKeys[i] == key) {
+      return i;
+    }
+  }
+  return kReturnTypingChordStride;
+}
+
+constexpr KeyID returnTypingKeyFromSlot(KeyID slot)
+{
+  if (slot < kReturnTypingChordSpecialKeys.size()) {
+    return kReturnTypingChordSpecialKeys[slot];
+  }
+  return slot >= ' ' && slot <= '~' ? slot : kKeyNone;
+}
 
 constexpr KeyID returnTypingAltCode(KeyID key, KeyModifierMask mask, uint32_t options)
 {
@@ -117,34 +143,56 @@ constexpr KeyID returnTypingAltCode(KeyID key, KeyModifierMask mask, uint32_t op
       (mask & ~(KeyModifierAlt | kReturnTypingAltExtraModifiers)) != 0) {
     return kKeyNone;
   }
-  const auto modifierOffset = (mask & kReturnTypingAltExtraModifiers) * kReturnTypingAltKeyStride;
-  if (key >= ' ' && key <= '~') {
-    return kReturnTypingAltCodeBase + modifierOffset + key;
-  }
-  for (KeyID i = 0; i < kReturnTypingAltSpecialKeys.size(); ++i) {
-    if (kReturnTypingAltSpecialKeys[i] == key) {
-      return kReturnTypingAltCodeBase + modifierOffset + i;
-    }
-  }
-  return kKeyNone;
+  const auto slot = returnTypingChordSlot(key);
+  const auto modifierOffset = (mask & kReturnTypingAltExtraModifiers) * kReturnTypingChordStride;
+  return slot < kReturnTypingChordStride ? kReturnTypingAltCodeBase + modifierOffset + slot : kKeyNone;
 }
 
 constexpr KeyID returnTypingAltKey(KeyID code, uint32_t options)
 {
   if ((options & kReturnTypingAltShortcuts) == 0 || code < kReturnTypingAltCodeBase ||
-      code >= kReturnTypingAltCodeBase + (kReturnTypingAltExtraModifiers + 1) * kReturnTypingAltKeyStride) {
+      code >= kReturnTypingMappedCodeBase) {
     return kKeyNone;
   }
-  const auto slot = (code - kReturnTypingAltCodeBase) % kReturnTypingAltKeyStride;
-  if (slot < kReturnTypingAltSpecialKeys.size()) {
-    return kReturnTypingAltSpecialKeys[slot];
-  }
-  return slot >= ' ' && slot <= '~' ? slot : kKeyNone;
+  return returnTypingKeyFromSlot((code - kReturnTypingAltCodeBase) % kReturnTypingChordStride);
 }
 
 constexpr KeyModifierMask returnTypingAltModifiers(KeyID code)
 {
-  return KeyModifierAlt | ((code - kReturnTypingAltCodeBase) / kReturnTypingAltKeyStride);
+  return KeyModifierAlt | ((code - kReturnTypingAltCodeBase) / kReturnTypingChordStride);
+}
+
+constexpr KeyID returnTypingMappedCode(KeyID key, KeyModifierMask macMask, uint32_t options)
+{
+  constexpr auto commandMask = KeyModifierSuper | KeyModifierControl | KeyModifierAlt;
+  if ((options & kReturnTypingMappedModifiers) == 0 || (macMask & commandMask) == 0 ||
+      (macMask & ~(commandMask | KeyModifierShift)) != 0) {
+    return kKeyNone;
+  }
+  if (key == kKeyTab && (macMask & KeyModifierShift) != 0) {
+    key = kKeyLeftTab;
+  }
+  const auto slot = returnTypingChordSlot(key);
+  // Four wire bits for Shift, Ctrl, Alt, and Win. macOS Command becomes Ctrl and Control becomes Win.
+  const auto modifiers = (macMask & (KeyModifierShift | KeyModifierAlt)) |
+                         ((macMask & KeyModifierSuper) >> 3) | ((macMask & KeyModifierControl) << 2);
+  return slot < kReturnTypingChordStride ? kReturnTypingMappedCodeBase + modifiers * kReturnTypingChordStride + slot
+                                        : kKeyNone;
+}
+
+constexpr KeyID returnTypingMappedKey(KeyID code, uint32_t options)
+{
+  if ((options & kReturnTypingMappedModifiers) == 0 || code < kReturnTypingMappedCodeBase + kReturnTypingChordStride ||
+      code >= kReturnTypingMappedCodeBase + 16 * kReturnTypingChordStride) {
+    return kKeyNone;
+  }
+  return returnTypingKeyFromSlot((code - kReturnTypingMappedCodeBase) % kReturnTypingChordStride);
+}
+
+constexpr KeyModifierMask returnTypingMappedModifiers(KeyID code)
+{
+  const auto modifiers = (code - kReturnTypingMappedCodeBase) / kReturnTypingChordStride;
+  return (modifiers & 7) | ((modifiers & 8) << 1);
 }
 
 constexpr KeyID returnTypingShortcutCode(KeyID key, KeyModifierMask modifiers, uint32_t options)
@@ -195,5 +243,5 @@ constexpr bool returnTypingCodeOffered(KeyID code, uint32_t options)
 {
   return ((options & kReturnTypingText) != 0 && isReturnTypingKey(code)) ||
          returnTypingShortcut(code, options) != nullptr || returnTypingDecodeLetter(code, false, options) != kKeyNone ||
-         returnTypingAltKey(code, options) != kKeyNone;
+         returnTypingAltKey(code, options) != kKeyNone || returnTypingMappedKey(code, options) != kKeyNone;
 }

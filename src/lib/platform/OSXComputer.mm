@@ -910,7 +910,7 @@ void OSXComputer::resetOptions()
 {
   m_returnTypingOptions = 0;
   m_returnTypingFnTap = false;
-  m_returnTypingOptionTap = false;
+  m_returnTypingModifierTap = 0;
 }
 
 void OSXComputer::setOptions(const OptionsList &options)
@@ -1754,6 +1754,26 @@ static KeyID returnTypingMacKey(uint32_t physicalKey, const OSXKeyState &keyStat
   }
 }
 
+static std::pair<CGEventFlags, KeyID> returnTypingMacModifier(uint32_t physicalKey)
+{
+  switch (physicalKey) {
+  case kVK_Command:
+    return {NX_DEVICELCMDKEYMASK, kKeySuper_L};
+  case kVK_RightCommand:
+    return {NX_DEVICERCMDKEYMASK, kKeySuper_L};
+  case kVK_Option:
+    return {NX_DEVICELALTKEYMASK, kKeyAlt_L};
+  case kVK_RightOption:
+    return {NX_DEVICERALTKEYMASK, kKeyAlt_L};
+  case kVK_Control:
+    return {NX_DEVICELCTLKEYMASK, kKeyControl_L};
+  case kVK_RightControl:
+    return {NX_DEVICERCTLKEYMASK, kKeyControl_L};
+  default:
+    return {0, kKeyNone};
+  }
+}
+
 CGEventRef
 OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEventRef event, void *refcon)
 {
@@ -1793,7 +1813,7 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
   };
 
   if (physicalKey == kVK_Function) {
-    computer->m_returnTypingOptionTap = false;
+    computer->m_returnTypingModifierTap = 0;
     const bool pressed = type == kCGEventKeyDown ||
                          (type == kCGEventFlagsChanged && (modifiers & kCGEventFlagMaskSecondaryFn) != 0);
     if (pressed) {
@@ -1818,28 +1838,29 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
 
   if (type == kCGEventFlagsChanged) {
     computer->m_returnTypingFnTap = false;
-    if (physicalKey == kVK_Option || physicalKey == kVK_RightOption) {
-      const auto flag = physicalKey == kVK_Option ? NX_DEVICELALTKEYMASK : NX_DEVICERALTKEYMASK;
+    if (const auto [flag, macModifier] = returnTypingMacModifier(physicalKey); flag != 0) {
       const bool pressed = (modifiers & flag) != 0;
-      if (pressed && (options & kReturnTypingAltShortcuts) != 0) {
+      const auto key = returnTypingShortcutCode(macModifier, 0, options);
+      if (pressed && key != kKeyNone) {
+        if (wasForwarded) {
+          return nullptr;
+        }
         computer->m_returnTypingDown.set(physicalKey);
-        const auto otherOption = physicalKey == kVK_Option ? kVK_RightOption : kVK_Option;
-        computer->m_returnTypingOptionTap = !wasForwarded &&
-                                            (modifiers & (chordFlags & ~kCGEventFlagMaskAlternate)) == 0 &&
-                                            !computer->m_returnTypingDown.test(otherOption);
+        constexpr auto deviceModifiers = NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK | NX_DEVICELALTKEYMASK |
+                                         NX_DEVICERALTKEYMASK | NX_DEVICELCTLKEYMASK | NX_DEVICERCTLKEYMASK;
+        computer->m_returnTypingModifierTap =
+            ((modifiers & deviceModifiers) == flag && (modifiers & kCGEventFlagMaskShift) == 0) ? physicalKey : 0u;
         return nullptr;
       }
       if (!pressed && wasForwarded) {
         computer->m_returnTypingDown.reset(physicalKey);
-        if (computer->m_returnTypingOptionTap.exchange(false)) {
-          if (const auto key = returnTypingShortcutCode(kKeyAlt_L, 0, options); key != kKeyNone) {
-            sendKey(key);
-          }
+        if (computer->m_returnTypingModifierTap.exchange(0) == physicalKey && key != kKeyNone) {
+          sendKey(key);
         }
         return nullptr;
       }
     }
-    computer->m_returnTypingOptionTap = false;
+    computer->m_returnTypingModifierTap = 0;
     if (physicalKey == kVK_CapsLock && (modifiers & chordFlags) == 0) {
       if (const auto key = returnTypingShortcutCode(kKeyCapsLock, 0, options); key != kKeyNone) {
         sendKey(key);
@@ -1856,7 +1877,7 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
   }
 
   computer->m_returnTypingFnTap = false;
-  computer->m_returnTypingOptionTap = false;
+  computer->m_returnTypingModifierTap = 0;
   const bool repeat = CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0;
   if (repeat && !wasForwarded) {
     return event;
@@ -1869,10 +1890,17 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
     return wasForwarded ? nullptr : event;
   }
 
-  const auto macKey = returnTypingMacKey(physicalKey, *computer->m_keyState);
+  auto macKey = returnTypingMacKey(physicalKey, *computer->m_keyState);
+  if (macKey == kKeyBackSpace && (modifiers & kCGEventFlagMaskSecondaryFn) != 0 &&
+      (options & kReturnTypingMappedModifiers) != 0) {
+    macKey = kKeyDelete;
+  }
   const auto mask = computer->m_keyState->mapModifiersFromOSX(modifiers & chordFlags);
-  KeyID key = returnTypingShortcutCode(macKey, mask, options);
-  if (const auto *shortcut = returnTypingShortcut(key, options)) {
+  const auto mappedCode = returnTypingMappedCode(macKey, mask, options);
+  KeyID key = mappedCode != kKeyNone ? mappedCode : returnTypingShortcutCode(macKey, mask, options);
+  if (mappedCode != kKeyNone) {
+    computer->m_returnTypingNoRepeat.set(physicalKey);
+  } else if (const auto *shortcut = returnTypingShortcut(key, options)) {
     if (repeat && !shortcut->acceptsRepeat()) {
       return nullptr;
     }

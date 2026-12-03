@@ -226,7 +226,7 @@ private:
   bool m_isOnComputer;
   std::atomic<uint32_t> m_returnTypingOptions{0};
   std::atomic<bool> m_returnTypingFnTap{false};
-  std::atomic<bool> m_returnTypingOptionTap{false};
+  std::atomic<uint32_t> m_returnTypingModifierTap{0};
   // Only the event tap thread touches the pressed keys while it is running.
   std::bitset<128> m_returnTypingDown;
   std::bitset<128> m_returnTypingNoRepeat;
