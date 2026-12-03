@@ -65,6 +65,7 @@ public:
   */
   void fakeInputEnd();
   void returnTypingTap(KeyID key, KeyModifierMask mask = 0);
+  bool returnTypingCapsLock() const;
 
   //@}
   //! @name accessors

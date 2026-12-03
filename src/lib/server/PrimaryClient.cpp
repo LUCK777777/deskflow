@@ -53,10 +53,20 @@ void PrimaryClient::returnTypingTap(KeyID key, KeyModifierMask mask)
 {
   // One tap at a time, so no remote key can remain held across a display switch.
   constexpr KeyButton tapButton = 1;
+  if (key == kKeyCapsLock) {
+    // Ordinary forwarded lock keys are ignored. Set or clear the lock explicitly.
+    key = returnTypingCapsLock() ? kKeyClearModifiers : kKeySetModifiers;
+    mask = KeyModifierCapsLock;
+  }
   fakeInputBegin();
   m_computer->keyDown(key, mask, tapButton, {});
   m_computer->keyUp(key, mask, tapButton);
   fakeInputEnd();
+}
+
+bool PrimaryClient::returnTypingCapsLock() const
+{
+  return (m_computer->getActiveModifiers() & KeyModifierCapsLock) != 0;
 }
 
 int32_t PrimaryClient::getJumpZoneSize() const

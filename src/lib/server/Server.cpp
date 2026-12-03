@@ -1118,7 +1118,7 @@ void Server::returnTyping(BaseClientProxy *client, KeyID key)
   if (const auto *shortcut = returnTypingShortcut(key, options)) {
     m_primaryClient->returnTypingTap(shortcut->windowsKey, shortcut->windowsModifiers);
   } else if (const auto letter = returnTypingDecodeLetter(key, false, options); letter != kKeyNone) {
-    const bool capsLock = (m_primaryClient->getToggleMask() & KeyModifierCapsLock) != 0;
+    const bool capsLock = m_primaryClient->returnTypingCapsLock();
     m_primaryClient->returnTypingTap(capsLock ? returnTypingDecodeLetter(key, true, options) : letter);
   } else if ((options & kReturnTypingText) != 0 && isReturnTypingKey(key)) {
     m_primaryClient->returnTypingTap(key);
