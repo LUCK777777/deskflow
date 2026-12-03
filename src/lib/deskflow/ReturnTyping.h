@@ -14,10 +14,12 @@ inline constexpr uint32_t kReturnTypingText = 1u << 0;
 inline constexpr uint32_t kReturnTypingClipboardHistory = 1u << 1;
 inline constexpr uint32_t kReturnTypingShortcuts = 1u << 2;
 inline constexpr uint32_t kReturnTypingInputKeys = 1u << 3;
+inline constexpr uint32_t kReturnTypingAltShortcuts = 1u << 4;
 
 inline constexpr KeyID kReturnTypingClipboardHistoryCode = 1;
 inline constexpr KeyID kReturnTypingShortcutCodeBase = 0xf100;
 inline constexpr KeyID kReturnTypingLetterCodeBase = 0xf200;
+inline constexpr KeyID kReturnTypingAltCodeBase = 0xf400;
 inline constexpr KeyID kReturnTypingFnKey = 0xe0fe;
 
 struct ReturnTypingShortcut
@@ -69,7 +71,7 @@ inline constexpr auto kReturnTypingShortcutMap = std::to_array<ReturnTypingShort
     {'i', KeyModifierSuper | KeyModifierAlt, 'i', KeyModifierSuper},
     {'r', KeyModifierSuper | KeyModifierAlt, 'r', KeyModifierSuper},
     {'w', KeyModifierSuper | KeyModifierAlt, kKeyF4, KeyModifierAlt},
-    {'s', KeyModifierSuper | KeyModifierAlt | KeyModifierShift, 's', KeyModifierSuper | KeyModifierShift},
+    {}, // Retired Snipping Tool shortcut. Keep its wire code reserved.
     {kKeyTab, 0, kKeyTab, 0},
     {kKeyTab, KeyModifierShift, kKeyLeftTab, KeyModifierShift},
     {kKeyEscape, 0, kKeyEscape, 0},
@@ -81,9 +83,10 @@ inline constexpr auto kReturnTypingShortcutMap = std::to_array<ReturnTypingShort
     {kKeyEnd, 0, kKeyEnd, 0},
     {kKeyPageUp, 0, kKeyPageUp, 0},
     {kKeyPageDown, 0, kKeyPageDown, 0},
-    {'1', KeyModifierAlt, 's', KeyModifierAlt, kReturnTypingInputKeys},
+    {}, // Retired Option+1 screenshot mapping. Keep its wire code reserved.
     {kReturnTypingFnKey, 0, ' ', KeyModifierSuper, kReturnTypingInputKeys},
     {kKeyCapsLock, 0, kKeyCapsLock, 0, kReturnTypingInputKeys},
+    {kKeyAlt_L, 0, kKeyAlt_L, KeyModifierAlt, kReturnTypingAltShortcuts},
 });
 
 constexpr const ReturnTypingShortcut *returnTypingShortcut(KeyID code, uint32_t options)
@@ -94,13 +97,61 @@ constexpr const ReturnTypingShortcut *returnTypingShortcut(KeyID code, uint32_t 
   if (code >= kReturnTypingShortcutCodeBase &&
       code - kReturnTypingShortcutCodeBase < kReturnTypingShortcutMap.size() - 1) {
     const auto &shortcut = kReturnTypingShortcutMap[code - kReturnTypingShortcutCodeBase + 1];
-    return (options & shortcut.capability) != 0 ? &shortcut : nullptr;
+    return shortcut.macKey != kKeyNone && (options & shortcut.capability) != 0 ? &shortcut : nullptr;
   }
   return nullptr;
 }
 
+inline constexpr auto kReturnTypingAltSpecialKeys = std::to_array<KeyID>({
+    kKeyTab, kKeyReturn, kKeyBackSpace, kKeyDelete, kKeyEscape, kKeyLeft, kKeyRight, kKeyUp, kKeyDown,
+    kKeyHome, kKeyEnd, kKeyPageUp, kKeyPageDown, kKeyF1, kKeyF2, kKeyF3, kKeyF4, kKeyF5, kKeyF6,
+    kKeyF7, kKeyF8, kKeyF9, kKeyF10, kKeyF11, kKeyF12,
+});
+inline constexpr KeyID kReturnTypingAltKeyStride = 128;
+inline constexpr KeyModifierMask kReturnTypingAltExtraModifiers = KeyModifierShift | KeyModifierControl;
+static_assert(kReturnTypingAltSpecialKeys.size() <= ' ');
+
+constexpr KeyID returnTypingAltCode(KeyID key, KeyModifierMask mask, uint32_t options)
+{
+  if ((options & kReturnTypingAltShortcuts) == 0 || (mask & KeyModifierAlt) == 0 ||
+      (mask & ~(KeyModifierAlt | kReturnTypingAltExtraModifiers)) != 0) {
+    return kKeyNone;
+  }
+  const auto modifierOffset = (mask & kReturnTypingAltExtraModifiers) * kReturnTypingAltKeyStride;
+  if (key >= ' ' && key <= '~') {
+    return kReturnTypingAltCodeBase + modifierOffset + key;
+  }
+  for (KeyID i = 0; i < kReturnTypingAltSpecialKeys.size(); ++i) {
+    if (kReturnTypingAltSpecialKeys[i] == key) {
+      return kReturnTypingAltCodeBase + modifierOffset + i;
+    }
+  }
+  return kKeyNone;
+}
+
+constexpr KeyID returnTypingAltKey(KeyID code, uint32_t options)
+{
+  if ((options & kReturnTypingAltShortcuts) == 0 || code < kReturnTypingAltCodeBase ||
+      code >= kReturnTypingAltCodeBase + (kReturnTypingAltExtraModifiers + 1) * kReturnTypingAltKeyStride) {
+    return kKeyNone;
+  }
+  const auto slot = (code - kReturnTypingAltCodeBase) % kReturnTypingAltKeyStride;
+  if (slot < kReturnTypingAltSpecialKeys.size()) {
+    return kReturnTypingAltSpecialKeys[slot];
+  }
+  return slot >= ' ' && slot <= '~' ? slot : kKeyNone;
+}
+
+constexpr KeyModifierMask returnTypingAltModifiers(KeyID code)
+{
+  return KeyModifierAlt | ((code - kReturnTypingAltCodeBase) / kReturnTypingAltKeyStride);
+}
+
 constexpr KeyID returnTypingShortcutCode(KeyID key, KeyModifierMask modifiers, uint32_t options)
 {
+  if (key == kKeyNone) {
+    return kKeyNone;
+  }
   if (key == 'v' && modifiers == KeyModifierSuper && (options & kReturnTypingShortcuts) != 0) {
     modifiers = KeyModifierControl;
   }
@@ -143,5 +194,6 @@ constexpr KeyID returnTypingDecodeLetter(KeyID code, bool capsLock, uint32_t opt
 constexpr bool returnTypingCodeOffered(KeyID code, uint32_t options)
 {
   return ((options & kReturnTypingText) != 0 && isReturnTypingKey(code)) ||
-         returnTypingShortcut(code, options) != nullptr || returnTypingDecodeLetter(code, false, options) != kKeyNone;
+         returnTypingShortcut(code, options) != nullptr || returnTypingDecodeLetter(code, false, options) != kKeyNone ||
+         returnTypingAltKey(code, options) != kKeyNone;
 }

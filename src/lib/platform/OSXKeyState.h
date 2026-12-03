@@ -50,6 +50,7 @@ public:
   mask in \p mask.
   */
   KeyModifierMask mapModifiersFromOSX(uint32_t mask) const;
+  KeyID mapControlKey(uint32_t virtualKey) const;
 
   //! Convert CG flags-style modifier mask to old-style Carbon
   /*!

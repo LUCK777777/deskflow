@@ -21,12 +21,13 @@
 
 `⌘V` 使用 Windows 本机剪贴板。Deskflow 的剪贴板同步是独立设置。
 
-## 截图与输入法
+## Option 与输入法
 
 | Mac 键盘 | Windows 收到 | 用途 |
 | --- | --- | --- |
-| `⌥1` | `Alt+S` | 触发 Windows 应用已设置的截图快捷键 |
-| 单按 `Fn` | `Win+Space` | 切换 Windows 已安装的输入法 |
+| `⌥` + 字母、数字或功能键 | 相应的 `Alt` 组合键 | 例如 `⌥1` 对应 `Alt+1`，`⌥F4` 对应 `Alt+F4` |
+| 单按 `⌥` | `Alt` | Windows 应用可用来唤出菜单 |
+| 单按 `Fn` | `Win+Space` | 切换 Windows 输入法，Mac 的系统级 Fn 动作也可能触发 |
 | 按住左 `Shift` 再按字母 | 临时切换字母大小写 | 遵循 Windows 的大写锁定状态 |
 | `中/英`（Caps Lock） | `Caps Lock` | 开关 Windows 的大写锁定 |
 
@@ -64,7 +65,6 @@
 | `⌘⌥I` | `Win+I` | 打开 Windows 设置 |
 | `⌘⌥R` | `Win+R` | 打开「运行」窗口 |
 | `⌘⌥W` | `Alt+F4` | 关闭 Windows 当前窗口 |
-| `⌘⌥⇧S` | `Win+Shift+S` | 打开 Windows 区域截图 |
 
 用 `⌘Tab` 切换 Mac 本机应用，用 `⌥Tab` 切换 Windows 窗口。想从多个 Windows 窗口中挑一个，用 `⌘⌥Tab` 打开任务视图。[Apple 快捷键](https://support.apple.com/guide/mac-help/keyboard-shortcuts-mchlgtd_kbd01/mac) · [微软 Windows 快捷键](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)
 

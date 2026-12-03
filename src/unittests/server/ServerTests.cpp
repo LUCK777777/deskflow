@@ -53,7 +53,8 @@ void ServerTests::returnTypingShortcutsMatchExactChords()
 {
   constexpr auto previous = kReturnTypingText | kReturnTypingClipboardHistory;
   constexpr auto existing = previous | kReturnTypingShortcuts;
-  constexpr auto current = existing | kReturnTypingInputKeys;
+  constexpr auto inputKeys = existing | kReturnTypingInputKeys;
+  constexpr auto current = inputKeys | kReturnTypingAltShortcuts;
   QCOMPARE(returnTypingShortcutCode('v', KeyModifierSuper, previous), kReturnTypingClipboardHistoryCode);
   QCOMPARE(returnTypingShortcutCode('c', KeyModifierSuper, previous), kKeyNone);
   QCOMPARE(returnTypingShortcutCode(kKeyTab, KeyModifierSuper, current), kKeyNone);
@@ -63,6 +64,10 @@ void ServerTests::returnTypingShortcutsMatchExactChords()
 
   for (std::size_t i = 1; i < kReturnTypingShortcutMap.size(); ++i) {
     const auto &expected = kReturnTypingShortcutMap[i];
+    if (expected.macKey == kKeyNone) {
+      QVERIFY(!returnTypingCodeOffered(kReturnTypingShortcutCodeBase + KeyID(i - 1), current));
+      continue;
+    }
     const auto code = returnTypingShortcutCode(expected.macKey, expected.macModifiers, current);
     QVERIFY(code != kKeyNone);
     QVERIFY(!isReturnTypingKey(code));
@@ -74,6 +79,17 @@ void ServerTests::returnTypingShortcutsMatchExactChords()
   QCOMPARE(returnTypingShortcut(pasteCode, current)->windowsModifiers, KeyModifierControl);
   QCOMPARE(returnTypingShortcut(kReturnTypingClipboardHistoryCode, current)->windowsModifiers, KeyModifierSuper);
   QCOMPARE(returnTypingShortcutCode('1', KeyModifierAlt, existing), kKeyNone);
+  QCOMPARE(returnTypingShortcutCode('1', KeyModifierAlt, current), kKeyNone);
+  const auto altOne = returnTypingAltCode('1', KeyModifierAlt, current);
+  QCOMPARE(returnTypingAltKey(altOne, current), KeyID('1'));
+  QCOMPARE(returnTypingAltModifiers(altOne), KeyModifierAlt);
+  QVERIFY(!returnTypingCodeOffered(altOne, inputKeys));
+  constexpr auto shiftedAlt = KeyModifierAlt | KeyModifierShift | KeyModifierControl;
+  const auto altF4 = returnTypingAltCode(kKeyF4, shiftedAlt, current);
+  QCOMPARE(returnTypingAltKey(altF4, current), kKeyF4);
+  QCOMPARE(returnTypingAltModifiers(altF4), shiftedAlt);
+  QCOMPARE(returnTypingAltCode('a', KeyModifierAlt | KeyModifierSuper, current), kKeyNone);
+  QVERIFY(!returnTypingCodeOffered(kReturnTypingAltCodeBase + 127, current));
   QCOMPARE(returnTypingShortcutCode(kReturnTypingFnKey, 0, existing), kKeyNone);
   QCOMPARE(returnTypingShortcutCode(kKeyCapsLock, 0, existing), kKeyNone);
   QVERIFY(!returnTypingCodeOffered(kReturnTypingShortcutCodeBase + kReturnTypingShortcutMap.size(), current));

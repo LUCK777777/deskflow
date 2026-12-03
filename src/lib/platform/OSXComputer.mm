@@ -37,6 +37,7 @@
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
 #include <algorithm>
+#include <IOKit/hidsystem/IOLLEvent.h>
 #include <IOKit/hidsystem/event_status_driver.h>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
@@ -909,6 +910,7 @@ void OSXComputer::resetOptions()
 {
   m_returnTypingOptions = 0;
   m_returnTypingFnTap = false;
+  m_returnTypingOptionTap = false;
 }
 
 void OSXComputer::setOptions(const OptionsList &options)
@@ -1691,7 +1693,7 @@ bool OSXComputer::HotKeyItem::operator<(const HotKeyItem &x) const
   return (m_keycode < x.m_keycode || (m_keycode == x.m_keycode && m_mask < x.m_mask));
 }
 
-static KeyID returnTypingMacKey(std::size_t physicalKey)
+static KeyID returnTypingMacKey(uint32_t physicalKey, const OSXKeyState &keyState)
 {
   static constexpr auto letters = std::to_array<std::size_t>({
       kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_H,
@@ -1703,37 +1705,52 @@ static KeyID returnTypingMacKey(std::size_t physicalKey)
   if (letter != letters.end()) {
     return 'a' + static_cast<KeyID>(letter - letters.begin());
   }
+  static constexpr auto digits = std::to_array<uint32_t>({
+      kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+      kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
+  });
+  const auto digit = std::ranges::find(digits, physicalKey);
+  if (digit != digits.end()) {
+    return '0' + static_cast<KeyID>(digit - digits.begin());
+  }
   switch (physicalKey) {
+  case kVK_Space:
+    return ' ';
   case kVK_ANSI_Equal:
     return '=';
   case kVK_ANSI_Minus:
     return '-';
-  case kVK_ANSI_0:
-    return '0';
-  case kVK_ANSI_1:
-    return '1';
+  case kVK_ANSI_Grave:
+    return '\x60';
+  case kVK_ANSI_LeftBracket:
+    return '[';
+  case kVK_ANSI_RightBracket:
+    return ']';
+  case kVK_ANSI_Backslash:
+    return '\\';
+  case kVK_ANSI_Semicolon:
+    return ';';
+  case kVK_ANSI_Quote:
+    return '\'';
+  case kVK_ANSI_Comma:
+    return ',';
+  case kVK_ANSI_Period:
+    return '.';
+  case kVK_ANSI_Slash:
+    return '/';
   case kVK_Tab:
     return kKeyTab;
   case kVK_Escape:
     return kKeyEscape;
-  case kVK_LeftArrow:
-    return kKeyLeft;
-  case kVK_RightArrow:
-    return kKeyRight;
-  case kVK_UpArrow:
-    return kKeyUp;
-  case kVK_DownArrow:
-    return kKeyDown;
-  case kVK_Home:
-    return kKeyHome;
-  case kVK_End:
-    return kKeyEnd;
-  case kVK_PageUp:
-    return kKeyPageUp;
-  case kVK_PageDown:
-    return kKeyPageDown;
+  case kVK_Return:
+  case kVK_ANSI_KeypadEnter:
+    return kKeyReturn;
+  case kVK_Delete:
+    return kKeyBackSpace;
+  case kVK_ForwardDelete:
+    return kKeyDelete;
   default:
-    return kKeyNone;
+    return keyState.mapControlKey(physicalKey);
   }
 }
 
@@ -1759,7 +1776,7 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
     return event;
   }
 
-  const auto physicalKey = static_cast<size_t>(CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode));
+  const auto physicalKey = static_cast<uint32_t>(CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode));
   if (physicalKey >= computer->m_returnTypingDown.size()) {
     return event;
   }
@@ -1776,6 +1793,7 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
   };
 
   if (physicalKey == kVK_Function) {
+    computer->m_returnTypingOptionTap = false;
     const bool pressed = type == kCGEventKeyDown ||
                          (type == kCGEventFlagsChanged && (modifiers & kCGEventFlagMaskSecondaryFn) != 0);
     if (pressed) {
@@ -1800,6 +1818,28 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
 
   if (type == kCGEventFlagsChanged) {
     computer->m_returnTypingFnTap = false;
+    if (physicalKey == kVK_Option || physicalKey == kVK_RightOption) {
+      const auto flag = physicalKey == kVK_Option ? NX_DEVICELALTKEYMASK : NX_DEVICERALTKEYMASK;
+      const bool pressed = (modifiers & flag) != 0;
+      if (pressed && (options & kReturnTypingAltShortcuts) != 0) {
+        computer->m_returnTypingDown.set(physicalKey);
+        const auto otherOption = physicalKey == kVK_Option ? kVK_RightOption : kVK_Option;
+        computer->m_returnTypingOptionTap = !wasForwarded &&
+                                            (modifiers & (chordFlags & ~kCGEventFlagMaskAlternate)) == 0 &&
+                                            !computer->m_returnTypingDown.test(otherOption);
+        return nullptr;
+      }
+      if (!pressed && wasForwarded) {
+        computer->m_returnTypingDown.reset(physicalKey);
+        if (computer->m_returnTypingOptionTap.exchange(false)) {
+          if (const auto key = returnTypingShortcutCode(kKeyAlt_L, 0, options); key != kKeyNone) {
+            sendKey(key);
+          }
+        }
+        return nullptr;
+      }
+    }
+    computer->m_returnTypingOptionTap = false;
     if (physicalKey == kVK_CapsLock && (modifiers & chordFlags) == 0) {
       if (const auto key = returnTypingShortcutCode(kKeyCapsLock, 0, options); key != kKeyNone) {
         sendKey(key);
@@ -1816,6 +1856,7 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
   }
 
   computer->m_returnTypingFnTap = false;
+  computer->m_returnTypingOptionTap = false;
   const bool repeat = CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0;
   if (repeat && !wasForwarded) {
     return event;
@@ -1828,14 +1869,17 @@ OSXComputer::handleCGInputEventSecondary(CGEventTapProxy, CGEventType type, CGEv
     return wasForwarded ? nullptr : event;
   }
 
-  KeyID key = returnTypingShortcutCode(
-      returnTypingMacKey(physicalKey), computer->m_keyState->mapModifiersFromOSX(modifiers & chordFlags), options
-  );
+  const auto macKey = returnTypingMacKey(physicalKey, *computer->m_keyState);
+  const auto mask = computer->m_keyState->mapModifiersFromOSX(modifiers & chordFlags);
+  KeyID key = returnTypingShortcutCode(macKey, mask, options);
   if (const auto *shortcut = returnTypingShortcut(key, options)) {
     if (repeat && !shortcut->acceptsRepeat()) {
       return nullptr;
     }
     computer->m_returnTypingNoRepeat.set(physicalKey, !shortcut->acceptsRepeat());
+  } else if (const auto altCode = returnTypingAltCode(macKey, mask, options); altCode != kKeyNone) {
+    key = altCode;
+    computer->m_returnTypingNoRepeat.set(physicalKey);
   } else if ((options & kReturnTypingText) == 0 || (modifiers & commandFlags) != 0) {
     return wasForwarded ? nullptr : event;
   } else if (physicalKey == kVK_Return || physicalKey == kVK_ANSI_KeypadEnter) {

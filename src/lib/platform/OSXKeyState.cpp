@@ -275,6 +275,12 @@ KeyModifierMask OSXKeyState::mapModifiersFromOSX(uint32_t mask) const
   return outMask;
 }
 
+KeyID OSXKeyState::mapControlKey(uint32_t virtualKey) const
+{
+  const auto key = m_virtualKeyMap.find(virtualKey);
+  return key != m_virtualKeyMap.end() ? key->second : kKeyNone;
+}
+
 KeyModifierMask OSXKeyState::mapModifiersToCarbon(uint32_t mask) const
 {
   KeyModifierMask outMask = 0;
@@ -325,10 +331,9 @@ KeyButton OSXKeyState::mapKeyFromEvent(KeyIDs &ids, KeyModifierMask *maskOut, CG
   }
 
   // check for special keys
-  VirtualKeyMap::const_iterator i = m_virtualKeyMap.find(vkCode);
-  if (i != m_virtualKeyMap.end()) {
+  if (const auto key = mapControlKey(vkCode); key != kKeyNone) {
     m_deadKeyState = 0;
-    ids.push_back(i->second);
+    ids.push_back(key);
     return mapVirtualKeyToKeyButton(vkCode);
   }
 
