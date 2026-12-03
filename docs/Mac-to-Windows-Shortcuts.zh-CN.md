@@ -8,7 +8,7 @@
 
 | Mac 键盘 | Windows 收到 | 用途 |
 | --- | --- | --- |
-| `⌘V` | `Win+V` | 打开 Windows 本机剪贴板历史 |
+| `⌘V` | `Ctrl+V` | 粘贴 Windows 剪贴板的当前内容 |
 | `⌃V` | `Ctrl+V` | 粘贴 Windows 剪贴板的当前内容 |
 | `⌘⇧V` | `Ctrl+Shift+V` | 在支持的应用中粘贴为纯文本 |
 | `⌘C` | `Ctrl+C` | 复制 |
@@ -19,7 +19,16 @@
 | `⌘F` | `Ctrl+F` | 查找 |
 | `⌘G` | `Ctrl+G` | 查找下一处或转到指定位置，具体取决于应用 |
 
-按 `⌘V` 后可用 ↑／↓ 选历史项目，按回车粘贴，按 Esc 关闭。首次使用时，Windows 可能提示开启剪贴板历史。这里使用 Windows 本机的历史记录，Deskflow 的剪贴板同步是独立设置。[微软剪贴板说明](https://support.microsoft.com/en-us/windows/apps/using-the-clipboard)
+`⌘V` 使用 Windows 本机剪贴板。Deskflow 的剪贴板同步是独立设置。
+
+## 截图与输入法
+
+| Mac 键盘 | Windows 收到 | 用途 |
+| --- | --- | --- |
+| `⌥1` | `Alt+S` | 触发 Windows 应用已设置的截图快捷键 |
+| 单按 `Fn` | `Win+Space` | 切换 Windows 已安装的输入法 |
+| 按住左 `Shift` 再按字母 | 临时切换字母大小写 | 遵循 Windows 的大写锁定状态 |
+| `中/英`（Caps Lock） | `Caps Lock` | 开关 Windows 的大写锁定 |
 
 ## 文件、窗口与浏览器
 

@@ -52,7 +52,8 @@ void ServerTests::returnTypingClipboardHistoryRequiresAnOffer()
 void ServerTests::returnTypingShortcutsMatchExactChords()
 {
   constexpr auto previous = kReturnTypingText | kReturnTypingClipboardHistory;
-  constexpr auto current = previous | kReturnTypingShortcuts;
+  constexpr auto existing = previous | kReturnTypingShortcuts;
+  constexpr auto current = existing | kReturnTypingInputKeys;
   QCOMPARE(returnTypingShortcutCode('v', KeyModifierSuper, previous), kReturnTypingClipboardHistoryCode);
   QCOMPARE(returnTypingShortcutCode('c', KeyModifierSuper, previous), kKeyNone);
   QCOMPARE(returnTypingShortcutCode(kKeyTab, KeyModifierSuper, current), kKeyNone);
@@ -60,7 +61,8 @@ void ServerTests::returnTypingShortcutsMatchExactChords()
   QCOMPARE(returnTypingShortcutCode('q', KeyModifierSuper, current), kKeyNone);
   QCOMPARE(returnTypingShortcutCode('c', 0, current), kKeyNone);
 
-  for (const auto &expected : kReturnTypingShortcutMap) {
+  for (std::size_t i = 1; i < kReturnTypingShortcutMap.size(); ++i) {
+    const auto &expected = kReturnTypingShortcutMap[i];
     const auto code = returnTypingShortcutCode(expected.macKey, expected.macModifiers, current);
     QVERIFY(code != kKeyNone);
     QVERIFY(!isReturnTypingKey(code));
@@ -68,9 +70,30 @@ void ServerTests::returnTypingShortcutsMatchExactChords()
     QVERIFY(!returnTypingCodeOffered(code, 0));
   }
   const auto pasteCode = returnTypingShortcutCode('v', KeyModifierControl, current);
+  QCOMPARE(returnTypingShortcutCode('v', KeyModifierSuper, current), pasteCode);
   QCOMPARE(returnTypingShortcut(pasteCode, current)->windowsModifiers, KeyModifierControl);
+  QCOMPARE(returnTypingShortcut(kReturnTypingClipboardHistoryCode, current)->windowsModifiers, KeyModifierSuper);
+  QCOMPARE(returnTypingShortcutCode('1', KeyModifierAlt, existing), kKeyNone);
+  QCOMPARE(returnTypingShortcutCode(kReturnTypingFnKey, 0, existing), kKeyNone);
+  QCOMPARE(returnTypingShortcutCode(kKeyCapsLock, 0, existing), kKeyNone);
   QVERIFY(!returnTypingCodeOffered(kReturnTypingShortcutCodeBase + kReturnTypingShortcutMap.size(), current));
   QVERIFY(!returnTypingCodeOffered(kKeyDelete, current));
+}
+
+void ServerTests::returnTypingLettersHonorWindowsCapsLock()
+{
+  constexpr auto enabled = kReturnTypingText | kReturnTypingInputKeys;
+  const auto unshifted = returnTypingEncodeLetter('A', false, enabled);
+  const auto shifted = returnTypingEncodeLetter('z', true, enabled);
+  QCOMPARE(returnTypingDecodeLetter(unshifted, false, enabled), KeyID('a'));
+  QCOMPARE(returnTypingDecodeLetter(unshifted, true, enabled), KeyID('A'));
+  QCOMPARE(returnTypingDecodeLetter(shifted, false, enabled), KeyID('Z'));
+  QCOMPARE(returnTypingDecodeLetter(shifted, true, enabled), KeyID('z'));
+  QCOMPARE(returnTypingEncodeLetter('A', false, kReturnTypingText), KeyID('A'));
+  QCOMPARE(returnTypingEncodeLetter('1', false, enabled), KeyID('1'));
+  QVERIFY(returnTypingCodeOffered(shifted, enabled));
+  QVERIFY(!returnTypingCodeOffered(shifted, kReturnTypingText));
+  QVERIFY(!returnTypingCodeOffered(kReturnTypingLetterCodeBase + 52, enabled));
 }
 
 QTEST_MAIN(ServerTests)
